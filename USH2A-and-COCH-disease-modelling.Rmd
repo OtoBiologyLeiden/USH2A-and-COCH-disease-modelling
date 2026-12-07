@@ -1,0 +1,232 @@
+---
+title: "USH2A and COCH expression in HIEDRA/IEO"
+author: "Wouter van der Valk"
+date: "2026-9-14"
+output: html_document
+---
+
+# Overview
+
+This notebook generates the figures and correlation tables for *USH2A* and *COCH* from two published, publicly available single-cell datasets:
+
+* **HIEDRA**: human inner ear atlas DOI: 10.1038/s41593-026-02432-8
+* **IEO D75–D110**: human inner ear organoids, days 75–110 DOI: 10.1016/j.celrep.2023.112623
+
+**Input.** Both datasets are loaded as processed Seurat objects that already contain log-normalised data, a UMAP embedding and cell type annotations.
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(Seurat)
+library(Nebulosa)
+library(ggplot2)
+library(dplyr)
+
+dir.create(params$out_dir, showWarnings = FALSE, recursive = TRUE)
+out <- function(f) file.path(params$out_dir, f)
+```
+
+# Helper functions
+
+```{r helpers}
+# Nebulosa kernel density plot with a common style
+density_plot <- function(obj, gene) {
+  plot_density(obj, gene, reduction = "umap", size = 0.3) &
+    theme_light() &
+    theme(
+      panel.grid   = element_blank(),
+      panel.border = element_blank(),
+      axis.line    = element_blank(),
+      axis.ticks   = element_blank(),
+      axis.text    = element_blank(),
+      axis.title   = element_blank(),
+      plot.title   = element_text(face = 3),
+      legend.key.width = unit(1, "mm")
+    ) &
+    scale_color_gradient2(mid = "gray90", high = "#012A4A", midpoint = 0)
+}
+
+save_density <- function(obj, gene, file) {
+  ggsave(out(file), density_plot(obj, gene),
+         width = 1000 / 300, height = 800 / 300, dpi = 300)
+}
+```
+
+# HIEDRA: human inner ear atlas
+
+## Load and annotate
+
+```{r hiedra-load}
+HIEDRA <- readRDS(params$hiedra_rds)
+DefaultAssay(HIEDRA) <- "RNA"
+
+# Start from the curated short annotation
+HIEDRA$cSensDev <- as.character(HIEDRA$X240816_Annotations_short_corrected)
+
+# Cochlear prosensory duct floor (cPDF): (pro)sensory duct floor cells
+# in curated clusters 33, 42 and 62
+is_cPDF <- HIEDRA$X240816_Annotations_short_corrected == "Cochlear (pro)sensory duct floor" &
+           HIEDRA$Unicle_final_clusters_curated %in% c("Cluster_33", "Cluster_42", "Cluster_62")
+HIEDRA$cSensDev[is_cPDF] <- "cPDF"
+
+# Display names for the dot plot and correlation analysis
+rename_map <- c(
+  "OMC CEMIP+"                   = "Vestibular OMC CEMIP+",
+  "OMC CREB5+ TLL2+"             = "Cochlear OMC CREB5+",
+  "OMC FOXP2+ COL1A2+ TWIST2+"   = "Cochlear OMC FOXP2+",
+  "OMC MEOX2+"                   = "Cochlear OMC MEOX2+",
+  "OMC SNED1+ LINC02058+ CREB5+" = "Cochlear OMC SNED1+",
+  "OMC ZNF385D+ ADAMTS12+"       = "Cochlear OMC ZNF385D+",
+  "cPDF"                         = "Cochlear prosensory duct floor"
+)
+idx <- HIEDRA$cSensDev %in% names(rename_map)
+HIEDRA$cSensDev[idx] <- rename_map[HIEDRA$cSensDev[idx]]
+HIEDRA$cSensDev <- factor(HIEDRA$cSensDev)
+Idents(HIEDRA) <- "cSensDev"
+
+table(HIEDRA$cSensDev)
+```
+
+## Density plots
+
+```{r hiedra-density}
+save_density(HIEDRA, "USH2A", "HIEDRA_USH2A.png")
+save_density(HIEDRA, "COCH",  "HIEDRA_COCH.png")
+density_plot(HIEDRA, "USH2A")
+density_plot(HIEDRA, "COCH")
+```
+
+## Dot plot
+
+```{r hiedra-dotplot}
+clusters_of_interest <- c(
+  "Vestibular OMC CEMIP+",
+  "Cochlear OMC CREB5+",
+  "Cochlear OMC FOXP2+",
+  "Cochlear OMC MEOX2+",
+  "Cochlear OMC SNED1+",
+  "Cochlear OMC ZNF385D+",
+  "Cochlear prosensory duct floor",
+  "Cochlear hair cells",
+  "Vestibular otolith supporting cells",
+  "Vestibular ampulla supporting cells",
+  "Vestibular hair cells"
+)
+
+missing <- setdiff(clusters_of_interest, levels(HIEDRA$cSensDev))
+if (length(missing)) stop("Not found in cSensDev: ", paste(missing, collapse = ", "))
+
+HIEDRA_sub <- subset(HIEDRA, cSensDev %in% clusters_of_interest)
+# reverse levels so the first cluster appears at the bottom of the y axis
+HIEDRA_sub$cSensDev <- factor(HIEDRA_sub$cSensDev, levels = rev(clusters_of_interest))
+
+p_hiedra <- DotPlot(
+  HIEDRA_sub,
+  features = c("USH2A", "COCH"),
+  group.by = "cSensDev",
+  scale    = FALSE          # unscaled mean log-normalised expression
+) +
+  RotatedAxis() +
+  scale_color_gradient(
+    low    = "#DEEBF7",
+    high   = "#08306B",
+    limits = c(0, NA),
+    name   = "Average Expression"
+  ) +
+  labs(x = NULL, y = NULL) +
+  theme(axis.text.x = element_text(face = "italic"))
+
+p_hiedra
+ggsave(out("Dotplot_HIEDRA.png"), p_hiedra, width = 6, height = 500 / 150, dpi = 300)
+ggsave(out("Dotplot_HIEDRA.pdf"), p_hiedra, width = 6, height = 500 / 150)
+```
+
+
+
+# IEO: inner ear organoids, D75–D110
+
+## Load
+
+```{r ieo-load}
+IEO <- readRDS(params$ieo_rds)
+DefaultAssay(IEO) <- "RNA"
+stopifnot("data" %in% Layers(IEO[["RNA"]]))   # needs normalised data, not counts
+table(Idents(IEO))
+```
+
+## Density plots
+
+```{r ieo-density}
+save_density(IEO, "USH2A", "IEO_USH2A.png")
+save_density(IEO, "COCH",  "IEO_COCH.png")
+density_plot(IEO, "USH2A")
+density_plot(IEO, "COCH")
+```
+
+## Dot plot
+
+Periotic mesenchymal cells in the organoids are shown as "OMC"
+(otic mesenchymal cells) so they can be compared with the HIEDRA OMC populations.
+
+```{r ieo-dotplot}
+keep <- c("Hair cells", "Periotic mesenchymal cells")
+
+available <- levels(droplevels(factor(Idents(IEO))))
+missing   <- setdiff(keep, available)
+if (length(missing)) {
+  stop("Not found in active.ident: ", paste(missing, collapse = ", "),
+       "\nAvailable: ", paste(available, collapse = " | "))
+}
+
+IEO_sub <- subset(IEO, idents = keep)
+IEO_sub <- RenameIdents(IEO_sub, "Periotic mesenchymal cells" = "OMC")
+Idents(IEO_sub) <- factor(Idents(IEO_sub), levels = c("Hair cells", "OMC"))
+
+p_ieo <- DotPlot(
+  IEO_sub,
+  features = c("USH2A", "COCH"),
+  scale    = FALSE          # unscaled mean log-normalised expression
+) +
+  RotatedAxis() +
+  scale_color_gradient(
+    low    = "#DEEBF7",
+    high   = "#08306B",
+    limits = c(0, NA),
+    name   = "Average Expression"
+  ) +
+  scale_y_discrete(limits = rev) +          # top to bottom: Hair cells, OMC
+  labs(x = NULL, y = NULL) +
+  guides(
+    size  = guide_legend(title = "Percentage Expressed",
+                         override.aes = list(colour = "grey30")),
+    color = guide_colorbar(barwidth = unit(0.3, "cm"), barheight = unit(1.6, "cm"))
+  ) +
+  theme(
+    axis.text.x      = element_text(face = "italic"),
+    legend.title     = element_text(size = 8),
+    legend.text      = element_text(size = 7),
+    legend.key.size  = unit(0.3, "cm"),
+    legend.spacing.y = unit(0.1, "cm")
+  )
+
+p_ieo
+ggsave(out("DotPlot_IEO_D75toD110_USH2A_COCH.pdf"), p_ieo, width = 4.2, height = 2.8)
+ggsave(out("DotPlot_IEO_D75toD110_USH2A_COCH.png"), p_ieo, width = 3, height = 2.3, dpi = 300)
+```
+
+## Genes correlated with *COCH* in periotic mesenchymal cells (OMC)
+
+```{r ieo-correlation}
+IEO_POM <- subset(IEO, idents = "Periotic mesenchymal cells")
+cor_POM <- gene_correlation(IEO_POM, "COCH")
+head(cor_POM, 20)
+write.csv(cor_POM, out("COCH_gene_correlation_IEO_POM.csv"), row.names = FALSE)
+```
+
+# Session info
+
+```{r session-info}
+sessionInfo()
+```
