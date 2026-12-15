@@ -6,6 +6,7 @@ Repository for analyses related to the manuscript titled "Patient-derived inner 
 - Van der Valk WH, Udayappan SD, van Beelen ESA, Goveia J, Beatovic A, Moisse M, Menafra R, de Groot JCMJ, Koehler KR, van Benthem PPG, Locher H. A single-nucleus transcriptomic atlas of human inner ear development. Nat Neurosci. 2026 Nov;29(11):2699-2711. doi: 10.1038/s41593-026-02432-8. Epub 2026 Sep 9. PMID: 42717251; PMCID: PMC13724278. Deposited at the European Genome-phenome Archive (EGA) under accession number EGAS50000001059. 
 
 
+
 **Abstract**
 
 **Background** 
